@@ -34,6 +34,8 @@ socket mounted.
 | GET    | `/subdomains`             | List provisioned subdomains                  |
 | POST   | `/subdomains`             | Provision `{ "subdomain": "foo" }` → 202+job |
 | DELETE | `/subdomains/:subdomain`  | Remove a subdomain's config → 202+job        |
+| POST   | `/subdomains/:subdomain/dns` | Upsert the Route 53 A record → server IP  |
+| DELETE | `/subdomains/:subdomain/dns` | Delete the subdomain's Route 53 A record  |
 | GET    | `/jobs`                   | List all jobs                                |
 | GET    | `/jobs/:id`               | Poll a single job's status                   |
 
@@ -52,6 +54,32 @@ curl http://localhost:8080/jobs/<id>
 
 The subdomain must be a single DNS label (no dots); the API appends
 `BASE_DOMAIN`. So `adinda-staging` becomes `adinda-staging.playmersiv.live`.
+
+### DNS (AWS Route 53)
+
+The `/dns` routes manage the subdomain's `A` record in Route 53 so it resolves
+to this nginx host. This is **independent** of provisioning — call it before (or
+without) `POST /subdomains`. It runs synchronously (no job): Route 53 accepts the
+change immediately and propagates it within the record TTL.
+
+```bash
+# Point adinda-staging.playmersiv.live -> SERVER_PUBLIC_IP (an UPSERT, idempotent)
+curl -X POST http://localhost:8080/subdomains/adinda-staging/dns
+# -> { "record": { "name": "...", "type": "A", "value": "203.0.113.10" }, "change": {...} }
+
+# Override the target IP:
+curl -X POST http://localhost:8080/subdomains/adinda-staging/dns \
+  -H 'Content-Type: application/json' -d '{"ip":"203.0.113.20"}'
+
+# Remove the record:
+curl -X DELETE http://localhost:8080/subdomains/adinda-staging/dns
+```
+
+Set `ROUTE53_HOSTED_ZONE_ID` (the zone for `BASE_DOMAIN`) and `SERVER_PUBLIC_IP`.
+AWS credentials are resolved by the SDK's default chain — `AWS_ACCESS_KEY_ID` /
+`AWS_SECRET_ACCESS_KEY` env vars for local dev, or an attached IAM role in prod.
+The role/keys need `route53:ChangeResourceRecordSets` and
+`route53:ListResourceRecordSets` on the hosted zone.
 
 ### Auth
 

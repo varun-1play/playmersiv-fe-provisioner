@@ -51,6 +51,19 @@ export const config = {
   // to use certbot's default. Valid: 'ecdsa' | 'rsa' | ''.
   certbotKeyType: process.env.CERTBOT_KEY_TYPE ?? 'ecdsa',
 
+  // --- AWS Route 53 (DNS) ---
+  // Region for the SDK client. Route 53 itself is global, but the SDK requires a
+  // region to be set. Credentials come from the standard AWS chain (env vars
+  // AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, or an attached IAM role).
+  awsRegion: process.env.AWS_REGION || 'us-east-1',
+  // Hosted zone that holds baseDomain's records. Required for the DNS routes.
+  route53HostedZoneId: process.env.ROUTE53_HOSTED_ZONE_ID || '',
+  // Public IP that subdomain A records point at (this nginx host). Used as the
+  // default record value when the request doesn't specify one.
+  serverPublicIp: process.env.SERVER_PUBLIC_IP || '',
+  // TTL (seconds) for records the API creates.
+  dnsRecordTtl: parseInt(process.env.DNS_RECORD_TTL || '300', 10),
+
   // Command timeouts (ms)
   reloadTimeoutMs: parseInt(process.env.RELOAD_TIMEOUT_MS || '30000', 10),
   certbotTimeoutMs: parseInt(process.env.CERTBOT_TIMEOUT_MS || '180000', 10),

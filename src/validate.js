@@ -30,3 +30,14 @@ export function validateSubdomain(input) {
   }
   return { ok: true, subdomain };
 }
+
+// IPv4 dotted-quad, each octet 0-255. Used to validate A-record targets before
+// they're handed to Route 53.
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+export function validateIpv4(input) {
+  const ip = typeof input === 'string' ? input.trim() : '';
+  if (!ip) return { ok: false, error: 'ip is required' };
+  if (!IPV4_RE.test(ip)) return { ok: false, error: 'ip must be a valid IPv4 address' };
+  return { ok: true, ip };
+}
