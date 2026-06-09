@@ -9,8 +9,8 @@ import {
   activeJobFor,
   JobStatus,
 } from './jobs.js';
-import { runProvision, runRemove } from './provision.js';
-import { upsertARecord, deleteARecord } from './route53.js';
+import { runProvision, runRemove, runTeardown } from './provision.js';
+import { upsertARecord, deleteARecord, listRecords } from './route53.js';
 
 export const router = express.Router();
 
@@ -81,6 +81,62 @@ router.delete('/subdomains/:subdomain', async (req, res, next) => {
     runRemove(job.id, subdomain);
 
     res.status(202).location(`/jobs/${job.id}`).json({ message: `removing ${fqdn}`, job });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Fetch the subdomain's DNS records from Route 53. Returns every record set
+// (any type) for the FQDN — usually the A record, but also any AAAA/CNAME/TXT
+// etc. Independent of nginx provisioning, like the other DNS routes.
+router.get('/subdomains/:subdomain/dns', async (req, res, next) => {
+  try {
+    const result = validateSubdomain(req.params.subdomain);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+
+    const fqdn = fqdnFor(result.subdomain);
+    const sets = await listRecords(fqdn);
+    if (sets.length === 0) {
+      return res.status(404).json({ error: `no DNS records found for ${fqdn}` });
+    }
+
+    const records = sets.map((r) => ({
+      name: fqdn,
+      type: r.Type,
+      ttl: r.TTL ?? null,
+      values: (r.ResourceRecords || []).map((rr) => rr.Value),
+      alias: r.AliasTarget ? r.AliasTarget.DNSName : undefined,
+    }));
+
+    res.json({ fqdn, records });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Fully decommission a subdomain: remove the nginx config (+ reload) AND delete
+// its Route 53 A record, in a single background job. Returns 202 + a job to
+// poll. Unlike DELETE /subdomains/:subdomain, this also cleans up DNS.
+router.delete('/subdomains/:subdomain/all', async (req, res, next) => {
+  try {
+    const result = validateSubdomain(req.params.subdomain);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+
+    const { subdomain } = result;
+    const fqdn = fqdnFor(subdomain);
+
+    const active = activeJobFor(fqdn);
+    if (active) {
+      return res.status(409).json({ error: `a job is already running for ${fqdn}`, job: active });
+    }
+
+    const job = createJob({ subdomain, fqdn, action: 'teardown' });
+    runTeardown(job.id, subdomain);
+
+    res
+      .status(202)
+      .location(`/jobs/${job.id}`)
+      .json({ message: `tearing down ${fqdn} (config + dns)`, job });
   } catch (err) {
     next(err);
   }

@@ -2,6 +2,7 @@ import { fqdnFor } from './config.js';
 import { httpOnlyConfig, fullConfig } from './templates.js';
 import { writeConfig, removeConfig, testAndReload } from './nginx.js';
 import { issueCertificate } from './certbot.js';
+import { deleteARecord } from './route53.js';
 import { JobStatus, updateJob, addStep } from './jobs.js';
 
 function errInfo(err) {
@@ -63,6 +64,33 @@ export async function runRemove(jobId, subdomain) {
     addStep(jobId, removed ? 'removed_config' : 'config_absent');
     await testAndReload();
     addStep(jobId, 'reloaded_nginx');
+    updateJob(jobId, { status: JobStatus.COMPLETED, error: null });
+  } catch (err) {
+    const detail = errInfo(err);
+    addStep(jobId, 'error', detail);
+    updateJob(jobId, { status: JobStatus.FAILED, error: detail });
+  }
+}
+
+// Background teardown pipeline: remove the nginx config + reload, then delete
+// the subdomain's Route 53 A record. Combines runRemove with DNS cleanup so a
+// single job fully decommissions a subdomain.
+export async function runTeardown(jobId, subdomain) {
+  const fqdn = fqdnFor(subdomain);
+  try {
+    updateJob(jobId, { status: JobStatus.RELOADING });
+    const removed = await removeConfig(fqdn);
+    addStep(jobId, removed ? 'removed_config' : 'config_absent');
+    await testAndReload();
+    addStep(jobId, 'reloaded_nginx');
+
+    const change = await deleteARecord(fqdn, 'A');
+    addStep(
+      jobId,
+      change ? 'deleted_dns_record' : 'dns_record_absent',
+      change ? change.Id : null,
+    );
+
     updateJob(jobId, { status: JobStatus.COMPLETED, error: null });
   } catch (err) {
     const detail = errInfo(err);

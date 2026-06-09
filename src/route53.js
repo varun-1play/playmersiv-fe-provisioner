@@ -71,6 +71,46 @@ export async function findRecord(fqdn, type = 'A') {
   return match || null;
 }
 
+// List every record set for an exact name (any type) in the hosted zone.
+// Route 53 returns record sets sorted by name then type, so we page from the
+// wanted name and collect the contiguous run that matches it. Returns a
+// possibly-empty array of the raw record sets.
+export async function listRecords(fqdn) {
+  requireZone();
+  const wanted = normalizeName(fqdn);
+  const matches = [];
+  let startName = fqdn;
+  let startType;
+
+  // Page through results; stop as soon as we pass the wanted name.
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const out = await r53().send(
+      new ListResourceRecordSetsCommand({
+        HostedZoneId: config.route53HostedZoneId,
+        StartRecordName: startName,
+        StartRecordType: startType,
+      }),
+    );
+    const sets = out.ResourceRecordSets || [];
+    let passed = false;
+    for (const r of sets) {
+      if (normalizeName(r.Name) === wanted) {
+        matches.push(r);
+      } else if (matches.length > 0) {
+        // We've moved past the wanted name; nothing further can match.
+        passed = true;
+        break;
+      }
+    }
+    if (passed || !out.IsTruncated) break;
+    startName = out.NextRecordName;
+    startType = out.NextRecordType;
+  }
+
+  return matches;
+}
+
 // Delete the A record for fqdn. Route 53 requires the record's exact current
 // values to delete it, so we look it up first. Returns the ChangeInfo, or null
 // if no such record exists (nothing to delete).

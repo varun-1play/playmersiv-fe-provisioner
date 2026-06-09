@@ -41,7 +41,7 @@ export function createJob({ subdomain, fqdn, action }) {
   const now = new Date().toISOString();
   const job = {
     id: crypto.randomUUID(),
-    action, // 'provision' | 'remove'
+    action, // 'provision' | 'remove' | 'teardown'
     subdomain,
     fqdn,
     status: JobStatus.PENDING,
